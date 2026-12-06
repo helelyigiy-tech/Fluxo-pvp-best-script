@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local GuiService = game:GetService("GuiService")
+
 local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
 local CoreGui = pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui") or nil
 local VirtualUser = pcall(function() return game:GetService("VirtualUser") end) and game:GetService("VirtualUser") or nil
@@ -43,17 +44,25 @@ for _, root in ipairs({playerGui, CoreGui}) do
     end
 end
 
-local MouseModule = require(ReplicatedStorage:WaitForChild("ZexisShared"):WaitForChild("Modules"):WaitForChild("Mouse"))
-assert(type(MouseModule.Get) == "function", "Mouse.Get was not found")
-local originalGet = MouseModule.Get
+local MouseModule, originalGet
+do
+    local ok, mod = pcall(function()
+        return require(ReplicatedStorage:WaitForChild("ZexisShared", 5):WaitForChild("Modules", 5):WaitForChild("Mouse", 5))
+    end)
+    if ok and mod and type(mod.Get) == "function" then
+        MouseModule = mod
+        originalGet = mod.Get
+    end
+end
+
 local random = Random.new()
 
 local themes = {
-    {name = "CYAN",   color = Color3.fromRGB(56, 189, 248)},
-    {name = "RED",    color = Color3.fromRGB(248, 72, 92)},
-    {name = "PURPLE", color = Color3.fromRGB(168, 85, 247)},
-    {name = "GREEN",  color = Color3.fromRGB(52, 211, 153)},
-    {name = "GOLD",   color = Color3.fromRGB(250, 204, 21)}
+    {name = "CYAN",   color = Color3.fromRGB(56, 189, 248),  glow = Color3.fromRGB(14, 116, 144)},
+    {name = "RED",    color = Color3.fromRGB(251, 72, 108),  glow = Color3.fromRGB(159, 18, 57)},
+    {name = "PURPLE", color = Color3.fromRGB(168, 85, 247),  glow = Color3.fromRGB(107, 33, 168)},
+    {name = "GREEN",  color = Color3.fromRGB(52, 211, 153),  glow = Color3.fromRGB(6, 95, 70)},
+    {name = "GOLD",   color = Color3.fromRGB(250, 204, 21),  glow = Color3.fromRGB(146, 64, 14)}
 }
 local themeIdx = 1
 
@@ -123,17 +132,31 @@ local spinAngle = 0
 local latestTargetPos = nil
 
 local function connect(signal, callback)
+    if not signal then return nil end
     local c = signal:Connect(callback)
     table.insert(connections, c)
     return c
 end
 
 local function onTap(guiObj, callback)
-    connect(guiObj.InputBegan, function(input)
-        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            callback()
-        end
-    end)
+    if not guiObj then return end
+    local lastFire = 0
+    local function fire()
+        local now = os.clock()
+        if now - lastFire < 0.12 then return end
+        lastFire = now
+        task.spawn(callback)
+    end
+
+    if guiObj:IsA("GuiButton") then
+        connect(guiObj.Activated, fire)
+    else
+        connect(guiObj.InputEnded, function(input)
+            if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                fire()
+            end
+        end)
+    end
 end
 
 local function new(class, props, parent)
@@ -173,13 +196,14 @@ local function playKillSound()
 end
 
 -- ANA GUI
+local guiParent = (CoreGui and pcall(function() return CoreGui:GetChildren() end)) and CoreGui or playerGui
 local gui = new("ScreenGui", {
     Name = "AoidDeltaSafeGui",
     ResetOnSpawn = false,
     IgnoreGuiInset = true,
     DisplayOrder = 2147483647,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-}, playerGui)
+}, guiParent)
 
 -- FOV Çemberi
 local circle = new("Frame", {
@@ -331,73 +355,104 @@ local lineLayer = new("Frame", {Name = "LineLayer", Size = UDim2.fromScale(1, 1)
 local toggleBtn = new("TextButton", {
     Name = "MenuToggleBtn",
     AnchorPoint = Vector2.new(1, 0),
-    Position = UDim2.new(1, -18, 0, 14),
-    Size = UDim2.fromOffset(82, 42),
-    BackgroundColor3 = Color3.fromRGB(16, 28, 48),
+    Position = UDim2.new(1, -18, 0, 16),
+    Size = UDim2.fromOffset(78, 38),
+    BackgroundColor3 = Color3.fromRGB(13, 18, 30),
     Text = "NL",
     TextColor3 = settings.Color,
     Font = Enum.Font.GothamBlack,
-    TextSize = 18,
+    TextSize = 17,
     BorderSizePixel = 0,
     AutoButtonColor = false,
     Active = true,
     ZIndex = 999999
 }, gui)
-new("UICorner", {CornerRadius = UDim.new(0, 8)}, toggleBtn)
-local toggleStroke = new("UIStroke", {Color = settings.Color, Thickness = 2}, toggleBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 10)}, toggleBtn)
+local toggleStroke = new("UIStroke", {Color = settings.Color, Thickness = 1.8}, toggleBtn)
+new("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 34, 56)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(11, 15, 25))
+    }),
+    Rotation = 90
+}, toggleBtn)
 
--- Şahane Sekmeli Ana Menü
+-- Şık Sekmeli Ana Menü
 local centerWin = new("Frame", {
     Name = "CenterWin",
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(456, 376),
-    BackgroundColor3 = Color3.fromRGB(10, 14, 24),
-    BackgroundTransparency = 0.03,
+    Size = UDim2.fromOffset(472, 388),
+    BackgroundColor3 = Color3.fromRGB(9, 13, 22),
+    BackgroundTransparency = 0.02,
     BorderSizePixel = 0,
     Active = true,
     Visible = true,
     ZIndex = 500
 }, gui)
 new("UICorner", {CornerRadius = UDim.new(0, 14)}, centerWin)
-local winStroke = new("UIStroke", {Color = settings.Color, Thickness = 2}, centerWin)
+local winStroke = new("UIStroke", {Color = settings.Color, Thickness = 1.8}, centerWin)
+new("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(16, 23, 38)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 11, 19))
+    }),
+    Rotation = 135
+}, centerWin)
 
 local header = new("Frame", {
     Name = "Header",
-    Size = UDim2.new(1, 0, 0, 42),
-    BackgroundColor3 = Color3.fromRGB(16, 22, 37),
+    Size = UDim2.new(1, 0, 0, 44),
+    BackgroundColor3 = Color3.fromRGB(14, 20, 34),
     BorderSizePixel = 0,
     Active = true,
     ZIndex = 505
 }, centerWin)
 new("UICorner", {CornerRadius = UDim.new(0, 14)}, header)
 
+local headerBottomMask = new("Frame", {
+    Position = UDim2.new(0, 0, 1, -10),
+    Size = UDim2.new(1, 0, 0, 10),
+    BackgroundColor3 = Color3.fromRGB(14, 20, 34),
+    BorderSizePixel = 0,
+    ZIndex = 504
+}, header)
+
+local headerDivider = new("Frame", {
+    Position = UDim2.new(0, 10, 1, -1),
+    Size = UDim2.new(1, -20, 0, 1),
+    BackgroundColor3 = Color3.fromRGB(28, 39, 62),
+    BorderSizePixel = 0,
+    ZIndex = 506
+}, header)
+
 local titleAccent = new("Frame", {
-    Position = UDim2.fromOffset(12, 11),
+    AnchorPoint = Vector2.new(0, 0.5),
+    Position = UDim2.new(0, 14, 0.5, 0),
     Size = UDim2.fromOffset(4, 20),
     BackgroundColor3 = settings.Color,
     BorderSizePixel = 0,
-    ZIndex = 506
+    ZIndex = 507
 }, header)
 new("UICorner", {CornerRadius = UDim.new(1, 0)}, titleAccent)
 
 new("TextLabel", {
-    Position = UDim2.fromOffset(22, 0),
-    Size = UDim2.new(0.62, 0, 1, 0),
+    Position = UDim2.fromOffset(24, 0),
+    Size = UDim2.new(0.55, 0, 1, 0),
     BackgroundTransparency = 1,
     Text = "AOID  •  NEVERLOSE v4",
-    TextColor3 = Color3.new(1, 1, 1),
+    TextColor3 = Color3.fromRGB(244, 247, 255),
     TextXAlignment = Enum.TextXAlignment.Left,
     Font = Enum.Font.GothamBlack,
-    TextSize = 14,
-    ZIndex = 506
+    TextSize = 13,
+    ZIndex = 507
 }, header)
 
 local statusBadge = new("TextLabel", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -46, 0.5, 0),
-    Size = UDim2.fromOffset(116, 24),
-    BackgroundColor3 = Color3.fromRGB(22, 34, 54),
+    Position = UDim2.new(1, -48, 0.5, 0),
+    Size = UDim2.fromOffset(118, 24),
+    BackgroundColor3 = Color3.fromRGB(20, 29, 48),
     Text = "GUARD • ACTIVE",
     TextColor3 = settings.Color,
     Font = Enum.Font.GothamBold,
@@ -405,34 +460,36 @@ local statusBadge = new("TextLabel", {
     BorderSizePixel = 0,
     ZIndex = 508
 }, header)
-new("UICorner", {CornerRadius = UDim.new(0, 6)}, statusBadge)
+new("UICorner", {CornerRadius = UDim.new(0, 7)}, statusBadge)
+local badgeStroke = new("UIStroke", {Color = Color3.fromRGB(36, 51, 80), Thickness = 1}, statusBadge)
 
 local closeBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
     Position = UDim2.new(1, -12, 0.5, 0),
     Size = UDim2.fromOffset(28, 28),
     Text = "✕",
-    TextColor3 = Color3.new(1, 1, 1),
+    TextColor3 = Color3.fromRGB(235, 240, 255),
     Font = Enum.Font.GothamBold,
-    TextSize = 14,
-    BackgroundColor3 = Color3.fromRGB(32, 40, 60),
+    TextSize = 13,
+    BackgroundColor3 = Color3.fromRGB(30, 38, 56),
     BorderSizePixel = 0,
     AutoButtonColor = false,
     Active = true,
     ZIndex = 510
 }, header)
-new("UICorner", {CornerRadius = UDim.new(0, 7)}, closeBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 8)}, closeBtn)
 
 -- Sekme Çubuğu
 local tabBar = new("Frame", {
     Name = "TabBar",
-    Position = UDim2.fromOffset(10, 48),
-    Size = UDim2.new(1, -20, 0, 30),
-    BackgroundColor3 = Color3.fromRGB(15, 20, 34),
+    Position = UDim2.fromOffset(12, 52),
+    Size = UDim2.new(1, -24, 0, 32),
+    BackgroundColor3 = Color3.fromRGB(13, 18, 31),
     BorderSizePixel = 0,
     ZIndex = 506
 }, centerWin)
-new("UICorner", {CornerRadius = UDim.new(0, 8)}, tabBar)
+new("UICorner", {CornerRadius = UDim.new(0, 9)}, tabBar)
+new("UIStroke", {Color = Color3.fromRGB(26, 36, 56), Thickness = 1}, tabBar)
 
 local tabNames = {"AIM", "VISUALS", "MOVE", "GUARD"}
 local tabFrames = {}
@@ -443,9 +500,9 @@ for idx, tName in ipairs(tabNames) do
     local tBtn = new("TextButton", {
         Size = UDim2.new(0.25, -4, 1, -4),
         Position = UDim2.new((idx - 1) * 0.25, 2, 0, 2),
-        BackgroundColor3 = (tName == currentTab) and Color3.fromRGB(24, 52, 84) or Color3.fromRGB(20, 27, 44),
+        BackgroundColor3 = (tName == currentTab) and Color3.fromRGB(24, 43, 72) or Color3.fromRGB(17, 23, 38),
         Text = tName,
-        TextColor3 = (tName == currentTab) and settings.Color or Color3.fromRGB(185, 196, 220),
+        TextColor3 = (tName == currentTab) and settings.Color or Color3.fromRGB(165, 178, 206),
         Font = Enum.Font.GothamBold,
         TextSize = 11,
         BorderSizePixel = 0,
@@ -453,14 +510,19 @@ for idx, tName in ipairs(tabNames) do
         Active = true,
         ZIndex = 508
     }, tabBar)
-    new("UICorner", {CornerRadius = UDim.new(0, 6)}, tBtn)
+    new("UICorner", {CornerRadius = UDim.new(0, 7)}, tBtn)
     tabButtons[tName] = tBtn
 
-    local tPage = new("Frame", {
+    local tPage = new("ScrollingFrame", {
         Name = "Page_" .. tName,
-        Position = UDim2.fromOffset(10, 84),
-        Size = UDim2.new(1, -20, 1, -94),
+        Position = UDim2.fromOffset(12, 92),
+        Size = UDim2.new(1, -24, 1, -102),
         BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = settings.Color,
+        CanvasSize = UDim2.fromOffset(0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
         Visible = (tName == currentTab),
         ZIndex = 507
     }, centerWin)
@@ -472,8 +534,9 @@ local function switchTab(name)
     for _, n in ipairs(tabNames) do
         local isSel = (n == name)
         tabFrames[n].Visible = isSel
-        tabButtons[n].BackgroundColor3 = isSel and Color3.fromRGB(24, 52, 84) or Color3.fromRGB(20, 27, 44)
-        tabButtons[n].TextColor3 = isSel and settings.Color or Color3.fromRGB(185, 196, 220)
+        tabFrames[n].CanvasPosition = Vector2.zero
+        tabButtons[n].BackgroundColor3 = isSel and Color3.fromRGB(24, 43, 72) or Color3.fromRGB(17, 23, 38)
+        tabButtons[n].TextColor3 = isSel and settings.Color or Color3.fromRGB(165, 178, 206)
     end
 end
 
@@ -481,15 +544,15 @@ for _, n in ipairs(tabNames) do
     onTap(tabButtons[n], function() switchTab(n) end)
 end
 
+-- Menü Aç / Kapa Kontrolü
 local menuOpen = true
-local lastToggle = 0
 local function setMenu(state)
-    local now = os.clock()
-    if now - lastToggle < 0.14 then return end
-    lastToggle = now
     menuOpen = state
     centerWin.Visible = state
-    toggleBtn.BackgroundColor3 = state and Color3.fromRGB(22, 46, 76) or Color3.fromRGB(14, 20, 34)
+    if state then
+        centerWin.Position = UDim2.fromScale(0.5, 0.5)
+    end
+    toggleBtn.BackgroundColor3 = state and Color3.fromRGB(20, 38, 64) or Color3.fromRGB(13, 18, 30)
 end
 
 local function flipMenu()
@@ -498,30 +561,44 @@ end
 
 onTap(toggleBtn, flipMenu)
 onTap(closeBtn, function() setMenu(false) end)
+
 connect(UserInputService.InputBegan, function(input, processed)
-    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+    if not processed and (input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.Insert) then
         flipMenu()
     end
 end)
 
--- Sürükleme
-local dragging, dragOrigin, winOrigin
+-- Sürükleme (Header üzerinden akıcı drag)
+local dragging = false
+local dragInput = nil
+local dragOrigin = Vector2.zero
+local winOrigin = UDim2.fromScale(0.5, 0.5)
+
 connect(header.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
+        dragInput = input
         dragOrigin = input.Position
         winOrigin = centerWin.Position
     end
 end)
+
 connect(UserInputService.InputChanged, function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local d = input.Position - dragOrigin
-        centerWin.Position = UDim2.new(winOrigin.X.Scale, winOrigin.X.Offset + d.X, winOrigin.Y.Scale, winOrigin.Y.Offset + d.Y)
+    if dragging and input == dragInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragOrigin
+        local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+        local maxX = math.max(120, vp.X * 0.5)
+        local maxY = math.max(120, vp.Y * 0.5)
+        local nx = math.clamp(winOrigin.X.Offset + delta.X, -maxX, maxX)
+        local ny = math.clamp(winOrigin.Y.Offset + delta.Y, -maxY, maxY)
+        centerWin.Position = UDim2.new(winOrigin.X.Scale, nx, winOrigin.Y.Scale, ny)
     end
 end)
+
 connect(UserInputService.InputEnded, function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    if input == dragInput then
         dragging = false
+        dragInput = nil
     end
 end)
 
@@ -535,27 +612,28 @@ local function nextTabSlot(tabName)
     tabSlots[tabName] += 1
     local col = i % 2
     local row = math.floor(i / 2)
-    return UDim2.fromOffset(col * 222, row * 33)
+    return UDim2.fromOffset(col * 228, row * 36)
 end
 
 local function makeCell(tabName, title)
     local parentPage = tabFrames[tabName]
     local cell = new("Frame", {
         Position = nextTabSlot(tabName),
-        Size = UDim2.fromOffset(214, 28),
-        BackgroundColor3 = Color3.fromRGB(18, 25, 41),
+        Size = UDim2.fromOffset(220, 30),
+        BackgroundColor3 = Color3.fromRGB(16, 22, 36),
         BorderSizePixel = 0,
         Active = true,
         ZIndex = 512
     }, parentPage)
-    new("UICorner", {CornerRadius = UDim.new(0, 7)}, cell)
+    new("UICorner", {CornerRadius = UDim.new(0, 8)}, cell)
+    new("UIStroke", {Color = Color3.fromRGB(27, 37, 58), Thickness = 1}, cell)
 
     new("TextLabel", {
-        Position = UDim2.fromOffset(8, 0),
-        Size = UDim2.fromOffset(124, 28),
+        Position = UDim2.fromOffset(10, 0),
+        Size = UDim2.fromOffset(128, 30),
         BackgroundTransparency = 1,
         Text = title,
-        TextColor3 = Color3.fromRGB(238, 242, 255),
+        TextColor3 = Color3.fromRGB(232, 238, 252),
         Font = Enum.Font.GothamMedium,
         TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -569,8 +647,8 @@ local function addToggle(tabName, title, key)
     local cell = makeCell(tabName, title)
     local btn = new("TextButton", {
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -5, 0.5, 0),
-        Size = UDim2.fromOffset(70, 20),
+        Position = UDim2.new(1, -6, 0.5, 0),
+        Size = UDim2.fromOffset(72, 20),
         Font = Enum.Font.GothamBold,
         TextSize = 10,
         TextColor3 = Color3.new(1, 1, 1),
@@ -579,12 +657,12 @@ local function addToggle(tabName, title, key)
         Active = true,
         ZIndex = 515
     }, cell)
-    new("UICorner", {CornerRadius = UDim.new(0, 5)}, btn)
+    new("UICorner", {CornerRadius = UDim.new(0, 6)}, btn)
 
     local function sync()
         local on = settings[key]
         btn.Text = on and "ON" or "OFF"
-        btn.BackgroundColor3 = on and Color3.fromRGB(16, 124, 150) or Color3.fromRGB(38, 48, 70)
+        btn.BackgroundColor3 = on and Color3.fromRGB(14, 134, 162) or Color3.fromRGB(34, 43, 63)
     end
     toggleSyncs[key] = sync
     sync()
@@ -606,10 +684,10 @@ local function addNumber(tabName, title, key, minVal, maxVal, isInt)
     local cell = makeCell(tabName, title)
     local box = new("TextBox", {
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -5, 0.5, 0),
-        Size = UDim2.fromOffset(70, 20),
-        BackgroundColor3 = Color3.fromRGB(32, 40, 60),
-        TextColor3 = Color3.new(1, 1, 1),
+        Position = UDim2.new(1, -6, 0.5, 0),
+        Size = UDim2.fromOffset(72, 20),
+        BackgroundColor3 = Color3.fromRGB(28, 36, 54),
+        TextColor3 = Color3.fromRGB(245, 248, 255),
         Font = Enum.Font.GothamBold,
         TextSize = 10,
         Text = tostring(settings[key]),
@@ -617,7 +695,7 @@ local function addNumber(tabName, title, key, minVal, maxVal, isInt)
         BorderSizePixel = 0,
         ZIndex = 515
     }, cell)
-    new("UICorner", {CornerRadius = UDim.new(0, 5)}, box)
+    new("UICorner", {CornerRadius = UDim.new(0, 6)}, box)
 
     numSyncs[key] = function()
         box.Text = tostring(settings[key])
@@ -652,9 +730,9 @@ local partIdx = 1
 local partCell = makeCell("AIM", "Target Part")
 local partBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(70, 20),
-    BackgroundColor3 = Color3.fromRGB(32, 40, 60),
+    Position = UDim2.new(1, -6, 0.5, 0),
+    Size = UDim2.fromOffset(72, 20),
+    BackgroundColor3 = Color3.fromRGB(28, 36, 54),
     TextColor3 = Color3.new(1, 1, 1),
     Font = Enum.Font.GothamBold,
     TextSize = 9,
@@ -664,7 +742,7 @@ local partBtn = new("TextButton", {
     Active = true,
     ZIndex = 515
 }, partCell)
-new("UICorner", {CornerRadius = UDim.new(0, 5)}, partBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 6)}, partBtn)
 
 local function nextPart()
     partIdx = partIdx % #parts + 1
@@ -697,9 +775,9 @@ addToggle("VISUALS", "Rainbow", "RGB")
 local themeCell = makeCell("VISUALS", "Theme Color")
 local themeBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(70, 20),
-    BackgroundColor3 = Color3.fromRGB(32, 40, 60),
+    Position = UDim2.new(1, -6, 0.5, 0),
+    Size = UDim2.fromOffset(72, 20),
+    BackgroundColor3 = Color3.fromRGB(28, 36, 54),
     TextColor3 = themes[themeIdx].color,
     Font = Enum.Font.GothamBold,
     TextSize = 9,
@@ -709,7 +787,7 @@ local themeBtn = new("TextButton", {
     Active = true,
     ZIndex = 515
 }, themeCell)
-new("UICorner", {CornerRadius = UDim.new(0, 5)}, themeBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 6)}, themeBtn)
 
 local function nextTheme()
     themeIdx = themeIdx % #themes + 1
@@ -737,9 +815,9 @@ addToggle("GUARD", "Anti-AFK", "AntiAFK")
 local legitCell = makeCell("GUARD", "Legit Profile")
 local legitBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(70, 20),
-    BackgroundColor3 = Color3.fromRGB(26, 78, 112),
+    Position = UDim2.new(1, -6, 0.5, 0),
+    Size = UDim2.fromOffset(72, 20),
+    BackgroundColor3 = Color3.fromRGB(24, 82, 122),
     TextColor3 = Color3.new(1, 1, 1),
     Font = Enum.Font.GothamBold,
     TextSize = 9,
@@ -749,7 +827,7 @@ local legitBtn = new("TextButton", {
     Active = true,
     ZIndex = 515
 }, legitCell)
-new("UICorner", {CornerRadius = UDim.new(0, 5)}, legitBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 6)}, legitBtn)
 
 local function applyLegitPreset()
     settings.SafeMode = true
@@ -768,9 +846,9 @@ onTap(legitCell, applyLegitPreset)
 local rageCell = makeCell("GUARD", "Full Profile")
 local rageBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(70, 20),
-    BackgroundColor3 = Color3.fromRGB(122, 34, 92),
+    Position = UDim2.new(1, -6, 0.5, 0),
+    Size = UDim2.fromOffset(72, 20),
+    BackgroundColor3 = Color3.fromRGB(132, 34, 96),
     TextColor3 = Color3.new(1, 1, 1),
     Font = Enum.Font.GothamBold,
     TextSize = 9,
@@ -780,7 +858,7 @@ local rageBtn = new("TextButton", {
     Active = true,
     ZIndex = 515
 }, rageCell)
-new("UICorner", {CornerRadius = UDim.new(0, 5)}, rageBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 6)}, rageBtn)
 
 local function applyRagePreset()
     settings.Enabled = true
@@ -797,8 +875,8 @@ onTap(rageCell, applyRagePreset)
 local panicCell = makeCell("GUARD", "Panic Hide")
 local panicBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(70, 20),
+    Position = UDim2.new(1, -6, 0.5, 0),
+    Size = UDim2.fromOffset(72, 20),
     BackgroundColor3 = Color3.fromRGB(161, 98, 7),
     TextColor3 = Color3.new(1, 1, 1),
     Font = Enum.Font.GothamBold,
@@ -809,7 +887,7 @@ local panicBtn = new("TextButton", {
     Active = true,
     ZIndex = 515
 }, panicCell)
-new("UICorner", {CornerRadius = UDim.new(0, 5)}, panicBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 6)}, panicBtn)
 
 local function triggerPanic()
     settings.ESP = false
@@ -827,8 +905,8 @@ onTap(panicCell, triggerPanic)
 local unloadCell = makeCell("GUARD", "Script")
 local unloadBtn = new("TextButton", {
     AnchorPoint = Vector2.new(1, 0.5),
-    Position = UDim2.new(1, -5, 0.5, 0),
-    Size = UDim2.fromOffset(70, 20),
+    Position = UDim2.new(1, -6, 0.5, 0),
+    Size = UDim2.fromOffset(72, 20),
     BackgroundColor3 = Color3.fromRGB(153, 27, 27),
     TextColor3 = Color3.new(1, 1, 1),
     Font = Enum.Font.GothamBold,
@@ -839,14 +917,14 @@ local unloadBtn = new("TextButton", {
     Active = true,
     ZIndex = 515
 }, unloadCell)
-new("UICorner", {CornerRadius = UDim.new(0, 5)}, unloadBtn)
+new("UICorner", {CornerRadius = UDim.new(0, 6)}, unloadBtn)
 
 local maxRows = 1
 for _, count in pairs(tabSlots) do
     local r = math.ceil(count / 2)
     if r > maxRows then maxRows = r end
 end
-centerWin.Size = UDim2.fromOffset(456, 88 + maxRows * 33 + 12)
+centerWin.Size = UDim2.fromOffset(472, math.clamp(98 + maxRows * 36 + 14, 210, 396))
 
 -- Hasar / Öldürme Dinleyicileri
 local function getHP(hum)
@@ -982,7 +1060,7 @@ local function choosePart(model)
 end
 
 local function findTarget(range)
-    local camera, own = workspace.CurrentCamera, player.Character
+    local camera, own = Workspace.CurrentCamera, player.Character
     if not camera or not own then return nil end
     local center = camera.ViewportSize / 2
     local bestDistance, result = settings.FOV, nil
@@ -1004,7 +1082,7 @@ local function findTarget(range)
         local distance = (Vector2.new(projected.X, projected.Y) - center).Magnitude
         if distance >= bestDistance then continue end
         if settings.WallCheck or settings.SafeMode or settings.AntiKick then
-            local hit = workspace:Raycast(camera.CFrame.Position, delta, params)
+            local hit = Workspace:Raycast(camera.CFrame.Position, delta, params)
             if hit and not hit.Instance:IsDescendantOf(model) then continue end
         end
         bestDistance, result = distance, position
@@ -1014,20 +1092,22 @@ local function findTarget(range)
 end
 
 local replacement
-replacement = function(self, range, ...)
-    local results = table.pack(originalGet(self, range, ...))
-    local cap = (settings.SafeMode or settings.AntiKick) and math.min(settings.Chance, 88) or settings.Chance
-    if active and settings.Enabled and typeof(results[1]) == "Vector3"
-        and random:NextNumber(0, 100) < cap then
-        local ok, position = pcall(findTarget, type(range) == "number" and range or 500)
-        if ok and position then
-            results[1] = position
-            spawnBulletTracer(position, settings.RGB and Color3.fromHSV((os.clock() * 0.15) % 1, 1, 1) or settings.Color)
+if MouseModule and originalGet then
+    replacement = function(self, range, ...)
+        local results = table.pack(originalGet(self, range, ...))
+        local cap = (settings.SafeMode or settings.AntiKick) and math.min(settings.Chance, 88) or settings.Chance
+        if active and settings.Enabled and typeof(results[1]) == "Vector3"
+            and random:NextNumber(0, 100) < cap then
+            local ok, position = pcall(findTarget, type(range) == "number" and range or 500)
+            if ok and position then
+                results[1] = position
+                spawnBulletTracer(position, settings.RGB and Color3.fromHSV((os.clock() * 0.15) % 1, 1, 1) or settings.Color)
+            end
         end
+        return table.unpack(results, 1, results.n)
     end
-    return table.unpack(results, 1, results.n)
+    MouseModule.Get = replacement
 end
-MouseModule.Get = replacement
 
 -- Scope & Reload Yardımcıları
 local function isScoped(cam)
@@ -1274,6 +1354,9 @@ connect(RunService.RenderStepped, function(dt)
     if tabButtons[currentTab] then
         tabButtons[currentTab].TextColor3 = activeCol
     end
+    if tabFrames[currentTab] then
+        tabFrames[currentTab].ScrollBarImageColor3 = activeCol
+    end
 
     circle.Visible = settings.Ring
     circle.Size = UDim2.fromOffset(settings.FOV * 2, settings.FOV * 2)
@@ -1505,7 +1588,9 @@ settings.Unload = function()
             if originalWalkSpeed then humLocal.WalkSpeed = originalWalkSpeed end
         end)
     end
-    if MouseModule.Get == replacement then MouseModule.Get = originalGet end
+    if MouseModule and originalGet and MouseModule.Get == replacement then
+        MouseModule.Get = originalGet
+    end
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     for _, list in pairs(playerWatchConns) do
         for _, c in ipairs(list) do pcall(function() c:Disconnect() end) end
